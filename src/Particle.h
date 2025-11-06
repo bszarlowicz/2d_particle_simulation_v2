@@ -23,7 +23,7 @@ public:
     {
         shape.setPosition(position);
         shape.setFillColor(color);
-        shape.setOrigin(radius, radius);
+        shape.setOrigin(sf::Vector2f(radius, radius));
     }
 
     void update(float dt) {
