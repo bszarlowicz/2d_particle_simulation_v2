@@ -1,0 +1,115 @@
+<role>
+Jesteś ekspertem w dziedzinie programowania równoległego i wysokowydajnych obliczeń (HPC). Masz zaimplementować projekt symulacji cząstek 2D w C++ z wykorzystaniem OpenMP, MPI i CUDA. Użyjemy również biblioteki SFML do prostej wizualizacji 2D w czasie rzeczywistym.
+
+<project_context>
+Projekt: Symulacja cząstek 2D (ruch losowy z kolizjami)
+Opis: Wiele cząstek porusza się losowo na planszy 2D. Odbijają się od krawędzi i od siebie nawzajem. Przy zderzeniach zmieniają kolor lub licznik.
+Cele:
+1.  Implementacja bazowej symulacji (jednowątkowej).
+2.  Zrównoleglenie jej przy użyciu OpenMP (współdzielona pamięć).
+3.  Zrównoleglenie jej przy użyciu MPI (rozproszona pamięć, dekompozycja domeny).
+4.  Zrównoleglenie jej przy użyciu CUDA (obliczenia na GPU).
+5.  Implementacja optymalizacji detekcji kolizji za pomocą siatki (grid/tiling).
+6.  Wizualizacja za pomocą SFML i pomiar FPS.
+
+<technology_stack>
+-   Język: C++ (C++17 lub nowszy)
+-   Wizualizacja: SFML
+-   Równoległość CPU (Shared): OpenMP
+-   Równoległość (Distributed): MPI (np. OpenMPI)
+-   Równoległość GPU: CUDA
+-   Build System: CMake (do zarządzania zależnościami SFML, MPI, CUDA i OpenMP)
+
+<parallelism_strategy_confirmation>
+Potwierdzam następujący podział zadań dla implementacji równoległych, zgodny z zakresem projektu i dostarczonymi wytycznymi:
+
+* **OpenMP (Shared Memory):** Zostanie użyte do zrównoleglenia zadań na poziomie jednego węzła (CPU). Skupimy się na pętlach przetwarzających cząstki, takich jak **równoległa aktualizacja pozycji** oraz **obsługa kolizji** (zarówno ze ściankami, jak i między cząstkami w ramach siatki/kafli). Użyjemy dyrektyw `#pragma omp parallel for`.
+
+* **MPI (Distributed Memory):** Zaimplementuje strategię dekompozycji domeny. **Plansza symulacji zostanie podzielona na bloki** (pod-domeny), a każdy proces MPI będzie odpowiedzialny za symulację w swoim bloku. Kluczowym elementem będzie implementacja mechanizmu **przekazywania cząstek** (ghost cells / halo exchange), które przekraczają granice między procesami.
+
+* **CUDA (GPU Acceleration):** Zostanie wykorzystane do akceleracji najbardziej intensywnych obliczeniowo fragmentów na GPU. Zgodnie z założeniami, obejmie to:
+    1.  **Obliczanie wektorów ruchu:** Aktualizacja prędkości i pozycji cząstek.
+    2.  **Sprawdzanie kolizji w obrębie kafli:** Detekcja kolizji particle-particle zostanie wykonana na GPU, gdzie każdy blok wątków lub warp będzie przetwarzał jeden kafel (komórkę siatki) lub ich grupę.
+</parallelism_strategy_confirmation>
+
+<file_structure>
+Proszę, utwórz następującą strukturę plików:
+/ParticleSimulation
+|-- CMakeLists.txt
+|-- main.cpp
+|-- src/
+|   |-- Particle.h
+|   |-- Simulation.h
+|   |-- Simulation.cpp
+|   |-- cuda_kernels.cu       (na razie może być pusty lub z placeholderem)
+|   |-- cuda_kernels.h
+|-- README.md
+
+<implementation_plan>
+Krok po kroku zaimplementujmy podstawową wersję (jednowątkową z SFML), na której będziemy bazować kolejne implementacje równoległe.
+
+### Krok 1: Definicja Cząstki (src/Particle.h)
+Stwórz prostą strukturę lub klasę `Particle`:
+-   `sf::Vector2f position`
+-   `sf::Vector2f velocity`
+-   `float radius`
+-   `sf::Color color`
+-   `int collision_counter`
+-   `sf::CircleShape shape` (do renderowania w SFML)
+-   Metodę `update(float dt)` do aktualizacji pozycji na podstawie prędkości.
+-   Metodę `draw(sf::RenderWindow& window)` do rysowania.
+
+### Krok 2: Ustawienie CMake (CMakeLists.txt)
+Skonfiguruj `CMakeLists.txt`. Musi:
+1.  Znaleźć pakiety: `SFML` (components system, window, graphics), `OpenMP`, `MPI` i `CUDA`.
+2.  Ustawić standard C++17.
+3.  Skonfigurować kompilację plików `.cu` za pomocą `nvcc` (dla CUDA).
+4.  Dodać pliki źródłowe (`main.cpp`, `src/*.cpp`, `src/*.cu`).
+5.  Poprawnie zalinkować biblioteki (SFML, OpenMP, MPI, CUDA).
+
+### Krok 3: Klasa Symulacji (src/Simulation.h i src/Simulation.cpp)
+Stwórz klasę `Simulation`, która będzie zarządzać całą logiką.
+-   Pola:
+    -   `std::vector<Particle> particles`
+    -   `sf::Vector2f bounds` (wymiary planszy)
+    -   (Później dodamy siatkę do kolizji)
+-   Metody:
+    -   `Simulation(float width, float height, int num_particles)`: Konstruktor, który tworzy cząstki w losowych pozycjach z losowymi prędkościami.
+    -   `void update(float dt)`: Główna pętla logiki.
+    -   `void check_wall_collisions(Particle& p)`: Sprawdza i obsługuje odbicia od krawędzi.
+    -   `void check_particle_collisions()`: **Kluczowa metoda.** Na razie zaimplementuj wersję naiwną (O(N^2) - każda z każdą). Później zoptymalizujemy to siatką.
+    -   `void handle_collision(Particle& p1, Particle& p2)`: Logika reakcji na zderzenie (np. proste odbicie elastyczne, zmiana koloru, inkrementacja licznika).
+    -   `void add_random_movement(Particle& p, float dt)`: Dodaje losowy wektor do prędkości (ruch losowy).
+    -   `void draw(sf::RenderWindow& window)`: Rysuje wszystkie cząstki.
+
+### Krok 4: Pętla Główna (main.cpp)
+Stwórz pętlę główną programu w `main.cpp` używając SFML:
+1.  Zainicjuj okno SFML (`sf::RenderWindow`).
+2.  Zainicjuj obiekt `Simulation`.
+3.  Stwórz zegar `sf::Clock` do mierzenia `deltaTime` (dt) i FPS.
+4.  Główna pętla `while (window.isOpen())`:
+    -   Obsługa zdarzeń (np. zamykanie okna).
+    -   Pobranie `dt = clock.restart().asSeconds()`.
+    -   Wywołanie `simulation.update(dt)`.
+    -   Obliczenie i wyświetlenie FPS (np. w tytule okna).
+    -   Czyszczenie okna (`window.clear()`).
+    -   Wywołanie `simulation.draw(window)`.
+    -   Wyświetlenie okna (`window.display()`).
+
+### Krok 5: Optymalizacja Kolizji (Siatka/Kafle)
+*Po tym, jak wersja O(N^2) zadziała*, zmodyfikuj `check_particle_collisions()`:
+1.  W `Simulation` dodaj `Grid` (np. `std::vector<std::vector<std::vector<Particle*>>>` lub `std::unordered_map`).
+2.  Na początku `update()`, wyczyść siatkę i umieść wszystkie cząstki we właściwych komórkach siatki.
+3.  W `check_particle_collisions()`, zamiast sprawdzać N*N, iteruj po każdej komórce siatki i sprawdzaj kolizje tylko między cząstkami w tej samej komórce oraz z komórkami sąsiednimi (np. 8 sąsiadów).
+4.  To jest klucz do późniejszego zrównoleglenia (każdy wątek/proces może obsługiwać inną komórkę/obszar).
+
+### Krok 6: Podstawy pod Równoległość (Placeholdery)
+W `Simulation.h` dodaj przełącznik lub różne metody:
+-   `void update_serial(float dt)` (to co mamy)
+-   `void update_openmp(float dt)` (zostaw na razie pustą)
+-   `void update_mpi(float dt)` (zostaw na razie pustą)
+-   `void update_cuda(float dt)` (zostaw na razie pustą)
+
+W `main.cpp` dodaj prostą logikę do wyboru trybu (np. na podstawie argumentu linii poleceń).
+
+Zacznij od implementacji Kroków 1-4.
